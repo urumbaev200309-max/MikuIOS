@@ -21,6 +21,10 @@ struct ContentView: View {
     @State private var showImporter = false
     @State private var parallax: CGSize = .zero
     @State private var keyboardUp = false
+    @State private var petCount = 0
+    @State private var titleTaps = 0
+    @State private var drag: CGSize = .zero
+    @State private var forward = true
     @Namespace private var tabNS
     private let motion = CMMotionManager()
 
@@ -36,13 +40,13 @@ struct ContentView: View {
                     stage
                     Group {
                         switch tab {
-                        case .chat: ChatTab(model: model, openSettings: { tab = .settings })
+                        case .chat: ChatTab(model: model, openSettings: { go(.settings) })
                         case .player: PlayerTab(audio: audio, showImporter: $showImporter)
                         case .settings: SettingsTab(model: model)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity), removal: .opacity))
                     tabBar
                 }
                 .padding(.horizontal, 16)
@@ -81,8 +85,11 @@ struct ContentView: View {
                 .foregroundStyle(MikuTheme.teal)
                 .symbolEffect(.pulse, options: .repeating)
             Text("Miku").font(.system(.title2, design: .rounded).weight(.heavy)).foregroundStyle(.white)
+                .onTapGesture { titleTaps += 1 }
+                .overlay { BurstView(trigger: titleTaps, symbol: "sparkle", color: MikuTheme.teal, count: 8) }
+                .sensoryFeedback(.success, trigger: titleTaps)
             Spacer()
-            IconButton(symbol: standby ? "sun.max.fill" : "moon.stars.fill", action: { standby.toggle() })
+            IconButton(symbol: standby ? "sun.max.fill" : "moon.stars.fill", fx: .tilt, action: { standby.toggle() })
             IconButton(symbol: model.liveOn ? "dot.radiowaves.left.and.right" : "capsule.portrait.fill",
                        tint: MikuTheme.pink, prominent: true, active: model.liveOn) {
                 model.toggleLiveActivity(track: audio.currentTitle, playing: audio.isPlaying)
@@ -102,8 +109,23 @@ struct ContentView: View {
             Ellipse().fill(.black.opacity(0.28)).frame(width: 110, height: 16).blur(radius: 5).offset(y: -44)
             VStack(spacing: 8) {
                 MikuSprite(state: model.displayState, size: 150)
-                    .offset(parallax)
-                    .onTapGesture { model.pet() }
+                    .keyframeAnimator(initialValue: CGSize(width: 1, height: 1), trigger: petCount) { c, v in
+                        c.scaleEffect(x: v.width, y: v.height, anchor: .bottom)
+                    } keyframes: { _ in
+                        KeyframeTrack(\.width) { CubicKeyframe(1.14, duration: 0.09); SpringKeyframe(1, duration: 0.5, spring: .bouncy) }
+                        KeyframeTrack(\.height) { CubicKeyframe(0.84, duration: 0.09); SpringKeyframe(1, duration: 0.5, spring: .bouncy) }
+                    }
+                    .rotationEffect(.degrees(Double(drag.width) / 9), anchor: .bottom)
+                    .offset(x: parallax.width + drag.width, y: parallax.height + drag.height)
+                    .overlay { BurstView(trigger: petCount) }
+                    .onTapGesture {
+                        petCount += 1
+                        if petCount % 7 == 0 { model.hug() } else { model.pet() }
+                    }
+                    .gesture(DragGesture(minimumDistance: 6)
+                        .onChanged { v in drag = CGSize(width: max(-70, min(70, v.translation.width)), height: max(-40, min(30, v.translation.height))) }
+                        .onEnded { _ in withAnimation(.spring(response: 0.55, dampingFraction: 0.4)) { drag = .zero } })
+                    .sensoryFeedback(.impact(weight: .medium), trigger: petCount)
                     .sensoryFeedback(.impact(weight: .light), trigger: model.mood)
                 HStack(spacing: 14) {
                     StatPill(symbol: "heart.fill", value: model.mood, tint: MikuTheme.pink)
@@ -133,11 +155,13 @@ struct ContentView: View {
     private var tabBar: some View {
         HStack(spacing: 4) {
             ForEach(MikuTab.allCases) { t in
-                Button { tab = t } label: {
+                Button { go(t) } label: {
                     VStack(spacing: 3) {
                         Image(systemName: t.symbol)
                             .font(.system(size: 19, weight: .semibold))
                             .symbolEffect(.bounce, value: tab == t)
+                            .scaleEffect(tab == t ? 1.12 : 1)
+                            .offset(y: tab == t ? -1 : 0)
                         Text(t.title).font(.caption2.weight(.semibold))
                     }
                     .foregroundStyle(tab == t ? Color.black.opacity(0.85) : .white.opacity(0.7))
@@ -154,7 +178,21 @@ struct ContentView: View {
             }
         }
         .padding(5).glass(34)
+        .gesture(DragGesture(minimumDistance: 20).onEnded { swipeTabs($0.translation.width) })
         .sensoryFeedback(.selection, trigger: tab)
+    }
+
+    private func go(_ t: MikuTab) {
+        let all = MikuTab.allCases
+        forward = (all.firstIndex(of: t) ?? 0) >= (all.firstIndex(of: tab) ?? 0)
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.85)) { tab = t }
+    }
+
+    private func swipeTabs(_ dx: CGFloat) {
+        let all = MikuTab.allCases
+        guard let i = all.firstIndex(of: tab), abs(dx) > 40 else { return }
+        let j = dx < 0 ? min(all.count - 1, i + 1) : max(0, i - 1)
+        if j != i { go(all[j]) }
     }
 
     private func startGyro() {
@@ -177,10 +215,13 @@ struct StandbyView: View {
     var body: some View {
         VStack(spacing: 14) {
             Spacer()
-            MikuSprite(state: .sleep, size: 140)
+            ZStack(alignment: .topTrailing) {
+                MikuSprite(state: .sleep, size: 140)
+                FloatingZ().offset(x: 30, y: -30)
+            }
             Text(Date.now, style: .time)
                 .font(.system(size: 72, weight: .heavy, design: .rounded)).foregroundStyle(MikuTheme.teal)
-                .shadow(color: MikuTheme.teal.opacity(0.5), radius: 14)
+                .phaseAnimator([false, true]) { v, p in v.shadow(color: MikuTheme.teal.opacity(p ? 0.8 : 0.25), radius: p ? 22 : 8).scaleEffect(p ? 1.03 : 1) } animation: { _ in .easeInOut(duration: 2.2) }
             Label("Мику охраняет твой сон", systemImage: "moon.zzz.fill")
                 .symbolEffect(.variableColor.iterative.reversing, options: .repeating)
                 .foregroundStyle(.white.opacity(0.75))
@@ -209,27 +250,27 @@ struct ChatTab: View {
                         if model.messages.isEmpty {
                             VStack(spacing: 8) {
                                 Image(systemName: "text.bubble.fill").font(.largeTitle).foregroundStyle(MikuTheme.teal.opacity(0.7)).symbolEffect(.pulse, options: .repeating)
+                                    .phaseAnimator([0.0, -8.0]) { v, y in v.offset(y: y) } animation: { _ in .easeInOut(duration: 1.4) }
                                 Text("Напиши Мику что-нибудь").font(.subheadline).foregroundStyle(.white.opacity(0.6))
                             }.padding(.top, 30)
                         }
                         ForEach(model.messages.suffix(40)) { m in ChatBubble(msg: m).id(m.id) }
                         if model.isThinking {
-                            HStack {
-                                Image(systemName: "ellipsis").font(.title3).foregroundStyle(MikuTheme.teal)
-                                    .symbolEffect(.variableColor.iterative.reversing, options: .repeating)
-                                    .padding(.horizontal, 16).padding(.vertical, 8).glass(18)
-                                Spacer()
-                            }.id("thinking")
+                            HStack { TypingDots(); Spacer() }
+                                .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
+                                .id("thinking")
                         }
                         if let e = model.errorText {
                             VStack(alignment: .leading, spacing: 8) {
                                 Label(e, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(MikuTheme.pink)
-                                if model.errorNeedsKey { IconButton(symbol: "key.fill", title: "Открыть настройки", tint: MikuTheme.pink, action: openSettings) }
+                                if model.errorNeedsKey { IconButton(symbol: "key.fill", title: "Открыть настройки", tint: MikuTheme.pink, fx: .tilt, action: openSettings) }
                             }
                             .padding(12).frame(maxWidth: .infinity, alignment: .leading).glass(16).id("error")
                         }
                     }
                     .padding(.vertical, 4)
+                    .animation(.spring(response: 0.4, dampingFraction: 0.72), value: model.messages.count)
+                    .animation(.spring(response: 0.4, dampingFraction: 0.72), value: model.isThinking)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.messages.count) { _, _ in withAnimation { proxy.scrollTo(model.messages.last?.id, anchor: .bottom) } }
@@ -237,12 +278,11 @@ struct ChatTab: View {
                 .onChange(of: model.errorText) { _, v in if v != nil { withAnimation { proxy.scrollTo("error", anchor: .bottom) } } }
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    IconButton(symbol: "leaf.fill", title: "Покормить", action: model.feed)
-                    IconButton(symbol: "heart.fill", title: "Обнять", tint: MikuTheme.pink, action: model.hug)
-                    IconButton(symbol: "wand.and.stars", title: "Удиви", tint: .yellow) { model.send("Расскажи что-нибудь неожиданное и интересное!") }
-                }
+            HStack(spacing: 8) {
+                IconButton(symbol: "leaf.fill", title: "Покормить", fx: .lift, burst: "leaf.fill", action: model.feed)
+                IconButton(symbol: "heart.fill", title: "Обнять", tint: MikuTheme.pink, fx: .beat, burst: "heart.fill", action: model.hug)
+                IconButton(symbol: "wand.and.stars", title: "Удиви", tint: .yellow, fx: .tilt, burst: "sparkle") { model.send("Расскажи что-нибудь неожиданное и интересное!") }
+                Spacer(minLength: 0)
             }
 
             HStack(spacing: 8) {
@@ -262,6 +302,14 @@ struct ChatTab: View {
                 .buttonStyle(.plain)
                 .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty || model.isThinking)
                 .opacity(input.trimmingCharacters(in: .whitespaces).isEmpty ? 0.5 : 1)
+                .overlay {
+                    if !input.trimmingCharacters(in: .whitespaces).isEmpty && !model.isThinking {
+                        Circle().stroke(MikuTheme.teal.opacity(0.6), lineWidth: 2)
+                            .phaseAnimator([false, true]) { v, p in v.scaleEffect(p ? 1.5 : 1).opacity(p ? 0 : 0.7) } animation: { _ in .easeOut(duration: 1.3) }
+                            .allowsHitTesting(false)
+                    }
+                }
+                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: input.isEmpty)
                 .sensoryFeedback(.impact(weight: .medium), trigger: model.messages.count)
             }
         }
@@ -291,9 +339,10 @@ struct ChatBubble: View {
                 }
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(mine ? 0 : 0.14), lineWidth: 1))
                 .textSelection(.enabled)
+                .contextMenu { Button { UIPasteboard.general.string = msg.text } label: { Label("Копировать", systemImage: "doc.on.doc") } }
             if !mine { Spacer(minLength: 44) }
         }
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(.asymmetric(insertion: .scale(scale: 0.6, anchor: mine ? .bottomTrailing : .bottomLeading).combined(with: .opacity), removal: .opacity))
     }
 }
 
@@ -308,13 +357,16 @@ struct PlayerTab: View {
     var body: some View {
         VStack(spacing: 12) {
             VStack(spacing: 10) {
-                HStack {
-                    Image(systemName: "waveform").font(.title3).foregroundStyle(MikuTheme.pink)
-                        .symbolEffect(.variableColor.iterative.reversing, isActive: audio.isPlaying)
-                    Text(audio.currentTitle ?? "Добавь MP3 / M4A с iPhone")
-                        .font(.headline).foregroundStyle(.white).lineLimit(1)
-                    Spacer()
-                    IconButton(symbol: "plus", title: "Трек", tint: MikuTheme.pink, prominent: true) { showImporter = true }
+                HStack(spacing: 12) {
+                    VinylDisc(playing: audio.isPlaying)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(audio.currentTitle ?? "Добавь MP3 / M4A с iPhone")
+                            .font(.headline).foregroundStyle(.white).lineLimit(2)
+                            .contentTransition(.opacity).animation(.easeInOut, value: audio.currentTitle)
+                        EqBars(active: audio.isPlaying)
+                    }
+                    Spacer(minLength: 0)
+                    IconButton(symbol: "plus", title: "Трек", tint: MikuTheme.pink, prominent: true, fx: .tilt, burst: "music.note") { showImporter = true }
                 }
                 Slider(value: Binding(get: { audio.currentTime }, set: { audio.seek($0) }), in: 0...max(1, audio.duration))
                     .tint(MikuTheme.teal).disabled(audio.tracks.isEmpty)
@@ -332,6 +384,14 @@ struct PlayerTab: View {
                             .shadow(color: MikuTheme.teal.opacity(audio.isPlaying ? 0.6 : 0.3), radius: audio.isPlaying ? 16 : 8)
                     }
                     .buttonStyle(.plain).disabled(audio.tracks.isEmpty)
+                    .overlay {
+                        if audio.isPlaying {
+                            Circle().stroke(MikuTheme.teal.opacity(0.6), lineWidth: 2)
+                                .phaseAnimator([false, true]) { v, p in v.scaleEffect(p ? 1.45 : 1).opacity(p ? 0 : 0.8) } animation: { _ in .easeOut(duration: 1.4) }
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .animation(.spring(response: 0.3, dampingFraction: 0.6), value: audio.isPlaying)
                     .sensoryFeedback(.impact(weight: .medium), trigger: audio.isPlaying)
                     transport("forward.fill", 20) { audio.next() }
                 }
@@ -379,7 +439,9 @@ struct TransportButton: View {
     var body: some View {
         Button { n += 1; action() } label: {
             Image(systemName: symbol).font(.system(size: size, weight: .semibold)).foregroundStyle(.white)
-                .symbolEffect(.bounce, value: n).frame(width: 44, height: 44)
+                .symbolEffect(.bounce, value: n)
+                .iconFx(symbol.hasPrefix("back") ? IconFx(scale: 1.15, dx: -8) : IconFx(scale: 1.15, dx: 8), trigger: n)
+                .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain).sensoryFeedback(.impact(weight: .light), trigger: n)
     }
@@ -408,7 +470,7 @@ struct SettingsTab: View {
                             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).fieldStyle()
                     }
                     HStack(spacing: 10) {
-                        IconButton(symbol: "bolt.horizontal.fill", title: "Проверить связь", prominent: true) { model.testConnection() }
+                        IconButton(symbol: "bolt.horizontal.fill", title: "Проверить связь", prominent: true, fx: .beat) { model.testConnection() }
                         switch model.conn {
                         case .idle: EmptyView()
                         case .testing: ProgressView().tint(MikuTheme.teal)
@@ -424,10 +486,10 @@ struct SettingsTab: View {
                 section("Характер", "theatermasks.fill") {
                     TextEditor(text: $model.personality)
                         .scrollContentBackground(.hidden).frame(height: 96).fieldStyle()
-                    IconButton(symbol: "arrow.counterclockwise", title: "По умолчанию", tint: .white.opacity(0.8)) { model.personality = MikuModel.defaultPersonality }
+                    IconButton(symbol: "arrow.counterclockwise", title: "По умолчанию", tint: .white.opacity(0.8), fx: .spin) { model.personality = MikuModel.defaultPersonality }
                 }
                 section("Данные", "tray.full.fill") {
-                    IconButton(symbol: "trash.fill", title: "Очистить чат", tint: MikuTheme.pink) { confirmClear = true }
+                    IconButton(symbol: "trash.fill", title: "Очистить чат", tint: MikuTheme.pink, fx: .shake) { confirmClear = true }
                 }
             }
             .padding(.bottom, 8)
@@ -438,11 +500,7 @@ struct SettingsTab: View {
         }
     }
 
-    private func section<C: View>(_ title: String, _ symbol: String, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: symbol).font(.subheadline.weight(.bold)).foregroundStyle(MikuTheme.teal)
-            content()
-        }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading).glass()
+    private func section<C: View>(_ title: String, _ symbol: String, @ViewBuilder content: @escaping () -> C) -> some View {
+        CollapsibleSection(title: title, symbol: symbol, content: content)
     }
 }

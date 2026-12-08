@@ -10,6 +10,7 @@ struct MikuBackground: View {
             LinearGradient(colors: dim ? [.black, MikuTheme.bg0] : [MikuTheme.bg0, MikuTheme.bg1], startPoint: .top, endPoint: .bottom)
             Circle().fill(MikuTheme.teal.opacity(0.22)).frame(width: 320, height: 320).blur(radius: 70).offset(x: phase ? -90 : 90, y: -240)
             Circle().fill(MikuTheme.pink.opacity(0.16)).frame(width: 280, height: 280).blur(radius: 70).offset(x: phase ? 110 : -80, y: 260)
+            Sparkles(color: .white)
         }
         .ignoresSafeArea()
         .onAppear { withAnimation(.easeInOut(duration: 9).repeatForever(autoreverses: true)) { phase = true } }
@@ -44,7 +45,10 @@ struct MikuPressStyle: ButtonStyle {
             .foregroundStyle(prominent ? Color.black.opacity(0.85) : tint)
             .background(prominent ? AnyShapeStyle(LinearGradient(colors: [tint, tint.opacity(0.7)], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(tint.opacity(0.14)), in: Capsule())
             .overlay(Capsule().strokeBorder(tint.opacity(prominent ? 0 : 0.5), lineWidth: 1))
+            .overlay { if prominent { ShineSweep().clipShape(Capsule()) } }
             .shadow(color: tint.opacity(configuration.isPressed ? 0.6 : 0.22), radius: configuration.isPressed ? 14 : 8, y: 2)
+            .brightness(configuration.isPressed ? 0.12 : 0)
+            .rotation3DEffect(.degrees(configuration.isPressed ? 8 : 0), axis: (x: 1, y: 0, z: 0))
             .scaleEffect(configuration.isPressed ? 0.93 : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.6), value: configuration.isPressed)
     }
@@ -57,6 +61,8 @@ struct IconButton: View {
     var tint: Color = MikuTheme.teal
     var prominent = false
     var active = false          // постоянная анимация, пока true
+    var fx: IconFx = .pop       // своя анимация иконки при нажатии
+    var burst: String? = nil    // символ для всплеска частиц
     let action: () -> Void
     @State private var n = 0
 
@@ -70,10 +76,12 @@ struct IconButton: View {
                     .contentTransition(.symbolEffect(.replace))
                     .symbolEffect(.bounce, value: n)
                     .symbolEffect(.variableColor.iterative.reversing, isActive: active)
+                    .iconFx(fx, trigger: n)
                 if let t = title { Text(t).font(.subheadline.weight(.semibold)) }
             }
         }
         .buttonStyle(MikuPressStyle(tint: tint, prominent: prominent))
+        .overlay { if let b = burst { BurstView(trigger: n, symbol: b, color: tint, count: 7) } }
         .sensoryFeedback(.impact(weight: .light), trigger: n)
     }
 }
@@ -84,7 +92,8 @@ struct StatPill: View {
     let tint: Color
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: symbol).foregroundStyle(tint).symbolEffect(.bounce, value: value).font(.caption.weight(.bold))
+            Image(systemName: symbol).foregroundStyle(tint).symbolEffect(.bounce, value: value)
+                .symbolEffect(.pulse, options: .repeating, isActive: value < 25).font(.caption.weight(.bold))
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.12))
