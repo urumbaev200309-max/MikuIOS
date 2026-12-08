@@ -1,0 +1,36 @@
+name: MikuIOS
+options:
+  bundleIdPrefix: com.miku
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  MikuIOS:
+    type: application
+    platform: iOS
+    sources: [MikuIOS, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.miku.companion
+        INFOPLIST_KEY_CFBundleDisplayName: "Miku"
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Голосовое общение с Мику"
+        INFOPLIST_KEY_NSCameraUsageDescription: "Чтобы Мику видела мир вокруг"
+        INFOPLIST_KEY_UIBackgroundModes: audio
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.9"
+    dependencies:
+      - target: MikuWidget
+  MikuWidget:
+    type: app-extension
+    platform: iOS
+    sources: [MikuWidget, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.miku.companion.widget
+        INFOPLIST_KEY_CFBundleDisplayName: "Miku Widget"
+        INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        SWIFT_VERSION: "5.9"
